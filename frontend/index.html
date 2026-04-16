@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <title>轻量级离线发票识别系统 MVP v3</title>
+    <!-- 使用无需安装的 Bootstrap css 加速布局 -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+
+        .upload-area {
+            border: 2px dashed #0d6efd;
+            padding: 40px;
+            text-align: center;
+            border-radius: 10px;
+            cursor: pointer;
+            background: #fff;
+        }
+
+        .preview-img {
+            max-width: 100%;
+            max-height: 500px;
+            object-fit: contain;
+            border: 1px solid #ddd;
+        }
+
+        .loader {
+            display: none;
+            margin: 10px auto;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container py-4">
+        <h2 class="mb-4">🧾 轻量级本地离线发票识别系统 [完美修复版]</h2>
+        <ul class="nav nav-tabs mb-3" id="myTab" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="upload-tab" data-bs-toggle="tab" data-bs-target="#upload"
+                    type="button" role="tab">📷 发票识别上传</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="list-tab" data-bs-toggle="tab" data-bs-target="#list" type="button"
+                    role="tab" onclick="loadList()">📝 发票库列表</button>
+            </li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- 识别与解析视图 -->
+            <div class="tab-pane fade show active" id="upload" role="tabpanel">
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <div class="upload-area mb-3" onclick="document.getElementById('fileInput').click()">
+                            <h4>点击或拖拽上传发票</h4>
+                            <p class="text-muted">支持单张 PDF 或 图片文件格式。需要人工核对入库。</p>
+                            <input type="file" id="fileInput" class="d-none" accept=".pdf,image/*"
+                                onchange="uploadFile()">
+                        </div>
+                        <button class="btn btn-outline-primary mb-3 w-100 fw-bold border-2"
+                            onclick="document.getElementById('batchFileInput').click()">📂 批量导入多张发票 (跳过审核直接入库)</button>
+                        <input type="file" id="batchFileInput" class="d-none" accept=".pdf,image/*" multiple
+                            onchange="batchUploadFile()">
+
+                        <div class="text-center loader" id="loading">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <p>AI 本地引擎正在识别抽取，请稍候 (首次可能较慢)...</p>
+                        </div>
+
+                        <!-- 渲染转换后的底图与标记 -->
+                        <div id="imgContainer" class="d-none card p-2">
+                            <img id="preview" class="preview-img" src="" alt="提取到的大图">
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="card p-3 shadow-sm">
+                            <h5 class="mb-3 border-bottom pb-2 text-primary">📝 人工审核与入库保存</h5>
+                            <form id="invoiceForm">
+                                <input type="hidden" id="file_path">
+                                <div class="row g-2 mb-2">
+                                    <div class="col">
+                                        <label class="form-label text-muted small mb-0">发票类型</label>
+                                        <input type="text" class="form-control form-control-sm" id="invoice_type">
+                                    </div>
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col">
+                                        <label class="form-label text-muted small mb-0">发票号码</label>
+                                        <input type="text" class="form-control form-control-sm" id="invoice_no">
+                                    </div>
+                                    <div class="col">
+                                        <label class="form-label text-muted small mb-0">开票日期</label>
+                                        <input type="text" class="form-control form-control-sm" id="date">
+                                    </div>
+                                </div>
+
+                                <div class="mt-3 mb-2">
+                                    <label
+                                        class="form-label text-muted small fw-bold mb-1 border-start border-3 border-primary ps-1">购买方与销售方</label>
+                                </div>
+                                <div class="input-group input-group-sm mb-2">
+                                    <span class="input-group-text bg-light w-25">购方名称</span>
+                                    <input type="text" class="form-control" id="buyer_name">
+                                </div>
+                                <div class="input-group input-group-sm mb-2 mt-3">
+                                    <span class="input-group-text bg-light w-25">销方名称</span>
+                                    <input type="text" class="form-control" id="seller_name">
+                                </div>
+
+                                <div class="mt-3 mb-2">
+                                    <label
+                                        class="form-label text-muted small fw-bold mb-1 border-start border-3 border-info ps-1">项目及金额信息</label>
+                                </div>
+                                <div class="input-group input-group-sm mb-2">
+                                    <span class="input-group-text bg-light w-25">项目名称</span>
+                                    <input type="text" class="form-control" id="project_name">
+                                </div>
+                                <div class="input-group input-group-sm mb-2">
+                                    <span class="input-group-text bg-light w-25">价税合计</span>
+                                    <input type="number" step="0.01" class="form-control text-end fw-bold text-success"
+                                        id="total_amount">
+                                </div>
+                                <div class="input-group input-group-sm mb-3">
+                                    <span class="input-group-text bg-light w-25">备注信息</span>
+                                    <input type="text" class="form-control" id="remark">
+                                </div>
+
+                                <button type="button" class="btn btn-success w-100 py-2 fw-bold shadow-sm"
+                                    onclick="saveToDB()">💾 确认无误，保存入库</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 已入库查询面板 -->
+            <div class="tab-pane fade" id="list" role="tabpanel">
+                <div class="card p-3 shadow-sm border-0">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="text-primary m-0">历史数据查询</h5>
+                        <div>
+                            <button class="btn btn-outline-danger btn-sm fw-bold me-2" onclick="batchDelete()">🗑️
+                                批量删除</button>
+                            <button class="btn btn-outline-success btn-sm fw-bold" onclick="exportBatchExcel()">📊
+                                批量导出完整Excel</button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th scope="col" style="width: 40px;"><input class="form-check-input" type="checkbox"
+                                            id="selectAll" onclick="toggleSelectAll()"></th>
+                                    <th scope="col">开票日期</th>
+                                    <th scope="col" style="min-width: 140px;">发票号码</th>
+                                    <th scope="col">购买方 / 项目</th>
+                                    <th scope="col">价税合计(¥)</th>
+                                    <th scope="col" style="min-width: 130px;">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="invoiceTableBody">
+                                <tr>
+                                    <td colspan="6" class="text-center py-4 text-muted">正在获取数据...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function exportBatchExcel() {
+            window.location.href = '/api/export';
+        }
+
+        function exportSingleExcel(id) {
+            window.location.href = '/api/export?ids=' + id;
+        }
+
+        function toggleSelectAll() {
+            const isChecked = document.getElementById('selectAll').checked;
+            const checkboxes = document.querySelectorAll('.invoice-checkbox');
+            checkboxes.forEach(cb => cb.checked = isChecked);
+        }
+
+        async function batchDelete() {
+            const checkboxes = document.querySelectorAll('.invoice-checkbox:checked');
+            const ids = Array.from(checkboxes).map(cb => cb.value);
+            if (ids.length === 0) {
+                alert("请先选择要删除的发票记录");
+                return;
+            }
+            if (!confirm(`确定要删除选中的 ${ids.length} 条发票记录吗？(对应的图片文件也会被一并清理)`)) return;
+
+            try {
+                const res = await fetch('/api/invoices/batch_delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids: ids })
+                });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    document.getElementById('selectAll').checked = false;
+                    loadList();
+                } else {
+                    alert("批量删除失败: " + (json.detail || json.msg));
+                }
+            } catch (e) {
+                alert("删除请求异常");
+            }
+        }
+
+        async function uploadFile() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            // 关键修复：清除旧值，确保同一图片多次上传也能触发 onchange
+            fileInput.value = '';
+
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('imgContainer').classList.add('d-none');
+
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const res = await fetch('/api/upload', { method: 'POST', body: fd });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    fillForm(json.data);
+                } else {
+                    alert("识别服务发生错误: " + (json.detail || '未知类型'));
+                }
+            } catch (e) {
+                alert("上传请求异常!");
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+
+        async function deleteInvoice(id) {
+            if (!confirm("确定要删除这条发票记录吗？(对应的图片文件也会被一并清理)")) return;
+            try {
+                const res = await fetch('/api/invoice/' + id, { method: 'DELETE' });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    loadList();
+                } else {
+                    alert("删除失败: " + (json.detail || json.msg));
+                }
+            } catch (e) {
+                alert("删除请求异常");
+            }
+        }
+
+        async function batchUploadFile() {
+            const fileInput = document.getElementById('batchFileInput');
+            const files = fileInput.files;
+            if (files.length === 0) return;
+
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('loading').innerHTML = `<div class="spinner-border text-primary" role="status"></div><p>🤖 正在全速批量处理 ${files.length} 张发票直接入库中，请耐心等待勿关闭页面...</p>`;
+            document.getElementById('imgContainer').classList.add('d-none');
+
+            const fd = new FormData();
+            for (let i = 0; i < files.length; i++) {
+                fd.append('files', files[i]);
+            }
+
+            fileInput.value = ''; // 清空以允许重复触发
+
+            try {
+                const res = await fetch('/api/batch_upload', { method: 'POST', body: fd });
+                const json = await res.json();
+                if (json.status === 'success') {
+                    let successCount = 0;
+                    let failCount = 0;
+                    json.data.forEach(item => {
+                        if (item.status === 'success') successCount++;
+                        else failCount++;
+                    });
+                    alert(`✅ 批量处理完成！\n成功入库：${successCount} 张\n失败：${failCount} 张`);
+                    const listTab = new bootstrap.Tab(document.getElementById('list-tab'));
+                    listTab.show();
+                    loadList();
+                } else {
+                    alert("批量处理发生错误: " + (json.detail || '未知类型'));
+                }
+            } catch (e) {
+                alert("上传请求异常!");
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('loading').innerHTML = `<div class="spinner-border text-primary" role="status"></div><p>AI 本地引擎正在识别抽取，请稍候 (首次可能较慢)...</p>`;
+            }
+        }
+
+        function fillForm(data) {
+            document.getElementById('imgContainer').classList.remove('d-none');
+            document.getElementById('preview').src = '/' + data.file_path + '?v=' + new Date().getTime();
+            document.getElementById('file_path').value = data.file_path || '';
+            document.getElementById('invoice_type').value = data.invoice_type || '';
+            document.getElementById('invoice_no').value = data.invoice_no || '';
+            document.getElementById('date').value = data.date || '';
+            document.getElementById('buyer_name').value = data.buyer_name || '';
+            document.getElementById('seller_name').value = data.seller_name || '';
+            document.getElementById('project_name').value = data.project_name || '';
+            document.getElementById('remark').value = data.remark || '';
+            document.getElementById('total_amount').value = data.total_amount || 0;
+        }
+
+        async function saveToDB() {
+            if (!document.getElementById('file_path').value) {
+                alert("尚未上传或识别发票图片！");
+                return;
+            }
+
+            const payload = {
+                file_path: document.getElementById('file_path').value,
+                invoice_no: document.getElementById('invoice_no').value,
+                date: document.getElementById('date').value,
+                buyer_name: document.getElementById('buyer_name').value,
+                seller_name: document.getElementById('seller_name').value,
+                project_name: document.getElementById('project_name').value,
+                remark: document.getElementById('remark').value,
+                total_amount: parseFloat(document.getElementById('total_amount').value) || 0
+            };
+            const res = await fetch('/api/invoice', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (json.status === 'success') {
+                alert("✅ 发票数据入库成功！您可以继续上传，或在发票列表中查看。");
+                document.getElementById('invoiceForm').reset();
+                document.getElementById('imgContainer').classList.add('d-none');
+            } else { alert("❌ 保存失败：" + JSON.stringify(json)); }
+        }
+
+        async function loadList() {
+            try {
+                const res = await fetch('/api/invoices');
+                const json = await res.json();
+                let html = '';
+                if (json.data && json.data.length > 0) {
+                    json.data.forEach(item => {
+                        html += `<tr>
+                                <td><input class="form-check-input invoice-checkbox" type="checkbox" value="${item.id}"></td>
+                                <td><span class="badge bg-light text-dark border">${item.date || '-'}</span></td>
+                                <td class="font-monospace text-primary fw-bold">${item.invoice_no || '-'}</td>
+                                <td>
+                                    <div class="fw-bold text-truncate" style="max-width: 150px;" title="${item.buyer_name || '-'}">${item.buyer_name || '-'}</div>
+                                    <div class="small text-muted text-truncate" style="max-width: 150px;" title="${item.project_name || '-'}">${item.project_name || '-'}</div>
+                                </td>
+                                <td class="text-end text-success fw-bold">${(item.total_amount || 0).toFixed(2)}</td>
+                                <td>
+                                    <a href="/${item.file_path}" target="_blank" class="btn btn-sm btn-outline-primary py-0">看图</a>
+                                    <button onclick="exportSingleExcel('${item.id}')" class="btn btn-sm btn-outline-success py-0 ms-1">导出</button>
+                                    <button onclick="deleteInvoice('${item.id}')" class="btn btn-sm btn-outline-danger py-0 ms-1">删除</button>
+                                </td>
+                             </tr>`;
+                    });
+                } else {
+                    html = '<tr><td colspan="6" class="text-center py-4 text-muted">暂无历史记录。赶紧去上传一张试试看吧。</td></tr>';
+                }
+                // 每次加载列表重置全选状态
+                const selectAllCheckbox = document.getElementById('selectAll');
+                if (selectAllCheckbox) selectAllCheckbox.checked = false;
+
+                document.getElementById('invoiceTableBody').innerHTML = html;
+            } catch (e) {
+                document.getElementById('invoiceTableBody').innerHTML = '<tr><td colspan="6" class="text-danger text-center">网络异常，无法获取数据。</td></tr>';
+            }
+        }
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+
+</html>
